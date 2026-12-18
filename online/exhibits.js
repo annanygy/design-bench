@@ -1,6 +1,7 @@
 // Only the organizer's offline preparer runs exhibit code or decompresses ZIPs.
 // Workers accept a narrow ZIP_STORED profile and serve individual member ranges.
-import {LIMIT,storeArchive,discardArchive,readRange} from './kv.js';
+import {LIMIT,storeArchive,discardArchive,readRange,memberCache} from './kv.js';
+import {exhibitLimit} from './gateway.js';
 const TTL = 10 * 60 * 1000;
 const REVIEW_TTL = 60 * 60 * 1000;
 const encoder = new TextEncoder();
@@ -192,7 +193,7 @@ function missing() {
   return new Response(null,{status:404,headers:{'Cache-Control':'no-store'}});
 }
 
-export async function display(request,env) {
+export async function display(request,env,executionCtx) {
   if (!['GET','HEAD'].includes(request.method)) return missing();
   const url=new URL(request.url);
   if (url.origin!==env.DISPLAY_ORIGIN || url.origin===env.VOTE_ORIGIN) return missing();
@@ -203,6 +204,10 @@ export async function display(request,env) {
   let name;
   try { name=decodeURIComponent(encodedName); } catch { return missing(); }
   if (!validName(name) || !contentType(name)) return missing();
+  if (env.DISPLAY_GATEWAY!=='1') {
+    const blocked=await exhibitLimit(request,env);
+    if (blocked) return blocked;
+  }
   const preview=kind==='preview';
   if (kind && !await authorize(env,id,expires,mac,kind)) return missing();
 
@@ -222,7 +227,7 @@ export async function display(request,env) {
     `font-src ${base} data:; img-src ${base} data: blob:; media-src ${base} data: blob:`;
   const headers=new Headers({
     'Content-Type':contentType(name),'Content-Length':String(length),'Accept-Ranges':'bytes',
-    'Cache-Control':kind?'private, no-store':'public, max-age=600',
+    'Cache-Control':'private, no-store',
     'X-Robots-Tag':'noindex, nofollow',
     'Content-Security-Policy':policy,'Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
     'Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=()',
@@ -232,7 +237,10 @@ export async function display(request,env) {
   const response={status:requested?206:200,headers};
   if (request.method==='HEAD') return new Response(null,response);
   try {
-    const bytes=await readRange(env.FILES,item.object_key,start+offset,length);
+    // Recheck both authorization and D1 before any cache lookup. Owner-only
+    // previews never enter this cache. The current CSP is always rebuilt above.
+    const cache=preview ? null : await memberCache(executionCtx,env.DISPLAY_ORIGIN,item.object_key,start,size);
+    const bytes=await readRange(env.FILES,item.object_key,start+offset,length,cache);
     if (bytes) return new Response(bytes,response);
   } catch {
     console.error('KV exhibit read failed');

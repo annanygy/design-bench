@@ -20,7 +20,7 @@ function adjustFrame(el) {
 function preview(e,device,view) {
   if(view==='grid') return `<div class="chapters ${device}">${e.chapters.map((title,i)=>
     `<button data-action="jump" data-id="${e.id}" data-number="${i}">
-      <img src="${cover(e,device,i)}" alt=""><span>${i+1}　${esc(title)} ${icon('up',14)}</span>
+      <img loading="lazy" src="${cover(e,device,i)}" alt=""><span>${i+1}　${esc(title)} ${icon('up',14)}</span>
     </button>`).join('')}</div>`;
   if(view==='long') return longPreview(e,device);
   return `<div class="viewport" data-device="${device}"><iframe title="${artwork(e)} 互动预览" sandbox="allow-scripts" referrerpolicy="no-referrer" src="${entryUrl(e,'preview.html')}"></iframe></div>`;
@@ -75,9 +75,11 @@ export class Studio {
     this.observer.disconnect();
     const {quick,state,entries,selected,dual}=this;
     if(quick && !selected) {
+      const paused=state.phase==='paused';
       $('#app').innerHTML=`<div class="bound doc">${logo}<section class="locked">
-        ${icon('tick',32)}<h1>${state.phase==='open'?'已看完本期所有组合':'本期快评已结束'}</h1>
+        ${icon(paused?'lock':'tick',32)}<h1>${paused?'投票已暂停':state.phase==='open'?'已看完本期所有组合':'本期快评已结束'}</h1>
         <p>你投了 ${state.quickCount} 组，跳过 ${state.skipped} 组。</p>
+        ${paused?'<div class="actions"><button class="button light" data-action="retry">刷新投票状态</button><a href="#deep" class="link">浏览作品</a></div>':''}
         <div class="actions"><a class="button primary" href="#mine/quick">快评结果</a>${state.quickHistory?.length?csvButton('quick'):''}</div></section></div>`;
       return;
     }
@@ -97,7 +99,7 @@ export class Studio {
         ${(quick?state.quickHistory?.length:count)?csvButton(quick?'quick':'deep',true):''}
       </header>
       ${quick?'':`<nav class="strip" style="--count:${entries.length}" aria-label="选择作品">${entries.map(e=>`<button data-action="select" data-id="${e.id}" aria-label="作品 ${e.label}" aria-current="${e===selected}">
-        <img alt="" src="${cover(e)}"><b>${e.label}</b>${state.ratings[e.id]?`<small>${icon('tick',13)}</small>`:''}</button>`).join('')}</nav>`}
+        <img loading="lazy" alt="" src="${cover(e)}"><b>${e.label}</b>${state.ratings[e.id]?`<small>${icon('tick',13)}</small>`:''}</button>`).join('')}</nav>`}
       <div class="bench">
         <section class="workspace">
           <div class="tools">
@@ -119,7 +121,7 @@ export class Studio {
       </div>
       ${quick?this.choices():`<div class="turn">
         <button data-action="prev">${icon('prev',16)} 上一份</button>
-        <button class="button primary" data-action="grade">${selected.label} 稿 · ${state.phase!=='open'?'查看评分':state.ratings[selected.id]?'修改评分':'打分'}</button>
+        <button class="button primary" data-action="grade">${selected.label} 稿 · ${state.phase==='paused'?'投票已暂停':state.phase!=='open'?'查看评分':state.ratings[selected.id]?'修改评分':'打分'}</button>
         <button data-action="next">下一份 ${icon('next',16)}</button></div>`}
     </main>`;
     this.panels();

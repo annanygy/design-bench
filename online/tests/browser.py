@@ -224,6 +224,26 @@ def check(browser, origin, display, folder, screenshots, invite=False):
     visitor.frame_locator('iframe').locator('[data-chapter]').first.wait_for()
     visitor.locator('[data-point="18"]').click()
     visitor.locator('#memo').fill('评论只给本人')
+    # A quota rejection may be non-JSON. Never lose text or automatically retry.
+    visitor.route('**/api/rating?*',lambda route:route.fulfill(status=429,body='Throttled'), times=1)
+    with visitor.expect_response(lambda r:r.url==rating and r.status==429):
+        visitor.locator('[data-action=submit]').click()
+    expect(visitor.locator('#notice')).to_contain_text('提交暂时受限')
+    expect(visitor.locator('#memo')).to_have_value('评论只给本人')
+    assert guest.get(state).json()['ratings']=={}
+    # Exercise a pause from a stale editor, with separate guest/owner sessions.
+    assert guest.post(path+'/pause',headers=headers,data={'paused':True}).status==401
+    confirm('#pause[data-paused=true]')
+    submit(visitor, '[data-action=submit]', 409)
+    expect(visitor.locator('.grading')).to_contain_text('投票已暂停')
+    paused = guest.get(state).json()
+    assert paused['phase']=='paused' and paused['ratings']=={} and paused['quickCount']==1
+    post(quick, {'pair':after['pair'],'choice':'tie'}, 409, guest)
+    visitor.frame_locator('iframe').locator('[data-chapter]').first.wait_for()
+    confirm('#pause[data-paused=false]')
+    visitor.locator('[data-action=retry]').click()
+    expect(visitor.locator('#memo')).to_have_value('评论只给本人')
+    assert guest.get(state).json()['pair']==after['pair']
     after = submit(visitor, '[data-action=submit]')
     assert after['ratings'][ids[0]]['score'] == 18
     for _ in range(5):

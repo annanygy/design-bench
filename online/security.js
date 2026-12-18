@@ -146,13 +146,32 @@ export async function viewer(ctx, eventId, write) {
 
 // Verification grants a short session for one voter in one event. No challenge token is persisted.
 export async function challenge(ctx, id) {
-  const {request,env} = ctx;
+  const {env} = ctx;
   if (ctx.local) return;
   check(env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET,503,'投票验证服务未配置');
+  if (await verified(ctx,id)) return;
+  return verifyAnswer(ctx,id);
+}
+
+export async function verified(ctx,id) {
   const pass = getCookie(ctx,'verified');
   const [expires, signature] = pass.split('.');
-  if (/^\d{13}\.[a-f0-9]{64}$/.test(pass) && +expires>Date.now()
-      && equals(signature,await mac(env,`vote:${id}:${expires}`))) return;
+  return /^\d{13}\.[a-f0-9]{64}$/.test(pass) && +expires>Date.now()
+      && equals(signature,await mac(ctx.env,`vote:${id}:${expires}`));
+}
+
+// A viewer ID is already a server-derived, event-local MAC. A changing IP must not
+// reset this budget, and one busy reviewer must not consume another's allowance.
+export async function sessionLimit(ctx, id, entry) {
+  const binding = entry === undefined ? 'SESSION_RATE' : 'EDIT_RATE';
+  check(ctx.env[binding], 503, '限流服务不可用');
+  const key = entry === undefined ? id : await mac(ctx.env,`edit:${id}:${entry}`);
+  const {success} = await ctx.env[binding].limit({key});
+  check(success, 429, '提交较频繁，请在 1 分钟后重试');
+}
+
+async function verifyAnswer(ctx,id) {
+  const {request,env} = ctx;
   const answer = request.headers.get('X-Turnstile-Token');
   if (!answer) return json({error:'请先通过投票验证',siteKey:env.TURNSTILE_SITE_KEY}, 403);
   check(answer.length<=2048,400,'验证信息无效');

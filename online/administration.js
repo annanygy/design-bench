@@ -1,15 +1,14 @@
 import {check, body, login, owner, json, random} from './security.js';
-import {statistics, anomalies, moderate, exportData} from './voting.js';
+import {statistics, anomalies, moderate, exportData, effectivePhase as effective} from './voting.js';
 import {upload, previewUrl} from './exhibits.js';
 
 const NOW = "CAST(round((julianday('now') - 2440587.5)*86400000) AS INTEGER)";
-const effective = `CASE WHEN phase='open' AND deadline<=${NOW} THEN 'closed' ELSE phase END`;
 const columns = `id,title,deadline,created,${effective} AS phase`;
 
 export async function events(db, {all=false, only}={}) {
   const query = db.prepare(`SELECT ${columns} FROM events
     WHERE ${all?'1':"phase<>'draft'"} ${only?'AND id=?':''}
-    ORDER BY ((${effective})='open') DESC,created DESC`);
+    ORDER BY ((${effective}) IN ('open','paused')) DESC,created DESC`);
   const {results} = await (only ? query.bind(only) : query).all();
   return results;
 }
@@ -32,7 +31,7 @@ async function transition(db,id,phase) {
     revealed: `(${effective})='closed'`
   };
   check(typeof phase==='string' && Object.hasOwn(guards, phase),400,'无效阶段');
-  const result = await db.prepare(`UPDATE events SET phase=? WHERE id=? AND ${guards[phase]}`)
+  const result = await db.prepare(`UPDATE events SET phase=?,paused=0 WHERE id=? AND ${guards[phase]}`)
     .bind(phase,id).run();
   check(result.meta.changes===1,409,phase==='open'
     ? '请确认活动仍为草稿、截止未到，已审核全部作品且至少通过两份，基线至多一份'
@@ -73,7 +72,7 @@ export async function admin(ctx,url) {
       .bind(id,...fields(await body(request)),Date.now()).run();
     return json({id},201);
   }
-  const match = /^\/events\/([0-9a-f]{20})(?:\/(entries|review|phase|moderate|export))?$/.exec(path);
+  const match = /^\/events\/([0-9a-f]{20})(?:\/(entries|review|phase|pause|moderate|export))?$/.exec(path);
   check(match,404,'未找到接口');
   const [,id,command] = match;
   const event = await db.prepare(`SELECT ${columns} FROM events WHERE id=?`).bind(id).first();
@@ -102,6 +101,12 @@ export async function admin(ctx,url) {
   }
   const data = await body(request);
   if (command==='phase') await transition(db,id,data.phase);
+  else if (command==='pause') {
+    check(typeof data.paused==='boolean',400,'请选择暂停或恢复投票');
+    const result = await db.prepare(`UPDATE events SET paused=? WHERE id=? AND (${effective})=?`)
+      .bind(Number(data.paused), id, data.paused?'open':'paused').run();
+    check(result.meta.changes===1,409,'投票状态已变化，请刷新。截止或封票后不能恢复投票');
+  }
   else if (command==='moderate') await moderate(db,event,data.id,data.excluded);
   else if (command==='review') {
     check(typeof data.id==='string' && ['approved','rejected'].includes(data.status),400,'审核意见无效');
@@ -113,7 +118,7 @@ export async function admin(ctx,url) {
     check(result.meta.changes===1,409,'请在草稿阶段审核对应作品，同一活动只能通过一份基线');
   } else if (!command) {
     const result=await db.prepare(`UPDATE events SET title=?,deadline=?
-      WHERE id=? AND (${effective}) IN ('draft','open')`).bind(...fields(data),id).run();
+      WHERE id=? AND (${effective}) IN ('draft','open','paused')`).bind(...fields(data),id).run();
     check(result.meta.changes===1,409,'截止或封票后无法修改');
   } else check(false,405,'不支持此操作');
   return json({ok:true});

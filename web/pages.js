@@ -9,7 +9,7 @@ export function ranking(state, quick) {
   const {results,phase,entries,threshold} = state;
   const heading=intro('评测排行榜',state.online?esc(state.event.title):state.demo?'演示样例　／　模拟数据仅用于流程测试':'第 01 期　／　高端耳机官网　·　自由设计邀请展示');
   if (!results) return `<div class="bound doc">${heading}<section class="locked">
-    ${icon('lock',36)}<h2>${phase==='open'?'盲评进行中':'本期已封票，等待揭晓'}</h2>
+    ${icon('lock',36)}<h2>${phase==='paused'?phaseText(state):phase==='open'?'盲评进行中':'本期已封票，等待揭晓'}</h2>
     <p>${state.demo?'演示模式只提供个人结果。公开榜单需在正式场次封票并揭晓后查看。':`封票并统一揭晓后，这里会显示作品身份、快评偏好与深评成绩。<br>至少 ${threshold} 名有效评审参与的作品才会进入对应榜单。`}</p>
     <div class="actions">${phase==='open'?sameRound:''}<a href="#mine/quick" class="button light">我的快评结果</a><a href="#mine/deep" class="button light">我的深评结果</a></div>
     </section></div>`;

@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { anomalies, exportData, moderate, statistics, voteState } from '../voting.js';
 import worker from '../worker.js';
-import { random } from '../security.js';
+import { hash, random } from '../security.js';
 
-const schema = readFileSync(new URL('../migrations/0001_core.sql', import.meta.url),'utf8');
+const migrations = new URL('../migrations/', import.meta.url);
+const schema = readdirSync(migrations).filter(name=>name.endsWith('.sql')).sort()
+  .map(name=>readFileSync(new URL(name,migrations),'utf8')).join('\n');
 const client = n => n.toString(16).padStart(64,'0');
 const event = {id:'a'.repeat(20)};
 const second = {id:'b'.repeat(20)};
@@ -20,7 +22,7 @@ function setup(t) {
   t.after(() => sql.close());
   sql.exec(schema);
   for (const [round,start] of [[event,0],[second,8]]) {
-    sql.prepare('INSERT INTO events VALUES (?, ?, ?, NULL, ?)').run(round.id,'H1','open',1);
+    sql.prepare('INSERT INTO events (id,title,phase,created) VALUES (?, ?, ?, ?)').run(round.id,'H1','open',1);
     for (let i=start; i<start+7; i++) {
       sql.prepare('INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(
         entry(i),round.id,'secret method',i<start+6?'approved':'pending',
@@ -63,7 +65,8 @@ test('a shared event link grants only that round, without granting an invitation
   const env={DB:db,ACCESS_MODE:'invite',LINK_EVENT_ID:event.id,
     VOTE_ORIGIN:'https://vote.example.org',DISPLAY_ORIGIN:'https://show.example.org',
     OWNER_KEY_HASH:random(32),INVITE_KEY_HASH:random(32),SIGNING_KEY:random(32),
-    BROWSE_RATE:rate,VOTE_RATE:rate,TURNSTILE_SITE_KEY:'widget',TURNSTILE_SECRET:random(32),
+    BROWSE_RATE:rate,VOTE_RATE:rate,SESSION_RATE:rate,VERIFIED_RATE:rate,EDIT_RATE:rate,
+    TURNSTILE_SITE_KEY:'widget',TURNSTILE_SECRET:random(32),
     ASSETS:{fetch:req=>new Response(new URL(req.url).pathname)}};
   const query='?event='+event.id, other='?event='+second.id;
   let cookie='';
@@ -168,6 +171,105 @@ test('strict validation, independent upserts, hidden methods and database deadli
   assert.equal((await voteState(db,event,client(1))).phase,'closed');
   await assert.rejects(voteState(db,event,client(1),'quick',{pair:state.pair,choice:'skip'}),{status:409});
   assert.equal((await statistics(db,event)).results[entry(0)].mean,10);
+});
+
+test('identical deep retries acknowledge without writes, but every changed field persists', async t=>{
+  const {db,sql}=setup(t);
+  const save=body=>voteState(db,event,client(1),'rating',body);
+  const writes=()=>sql.prepare('SELECT total_changes() AS n').get().n;
+  let body=rating(0);
+  for (const edit of [{},{score:10},{mode:'split',parts:[2,2,3,3]},{parts:[2,3,2,3]},
+                      {device:'mobile'},{memo:'updated'},{mode:'direct',parts:null}]) {
+    body={...body,...edit};
+    const before=writes();
+    const state=await save(body);
+    assert.ok(writes()>before);
+    assert.deepEqual({id:body.id,...state.ratings[body.id]},body);
+    const after=writes();
+    assert.deepEqual(await save(body),state);
+    assert.equal(writes(),after);
+  }
+  assert.equal((await statistics(db,event)).deepCount,1);
+  // A no-op caused by a blocked write must not be reported as a successful retry.
+  sql.exec('CREATE TRIGGER ignore_edit BEFORE UPDATE ON ratings BEGIN SELECT RAISE(IGNORE); END');
+  await assert.rejects(save({...body,memo:'not written'}),{status:409});
+});
+
+test('only an owner may pause or resume an open round, with the original deadline and votes intact', async t=>{
+  const {db,sql}=setup(t);
+  const key=random(32);
+  const env={DB:db,ACCESS_MODE:'public',VOTE_ORIGIN:'http://127.0.0.1:8787',
+    DISPLAY_ORIGIN:'http://localhost:8787',SIGNING_KEY:random(32),OWNER_KEY_HASH:await hash(key),
+    LOGIN_RATE:{limit:async()=>({success:true})}};
+  let cookie='';
+  const post=(path,data)=>worker.fetch(new Request(env.VOTE_ORIGIN+'/api/admin/'+path,{
+    method:'POST',body:JSON.stringify(data),headers:{cookie,Origin:env.VOTE_ORIGIN,
+      'Content-Type':'application/json','X-DesignBench':'1'}}),env);
+  const path='events/'+event.id;
+  const pause=paused=>post(path+'/pause',{paused});
+  assert.equal((await pause(true)).status,401);
+  const login=await post('login',{key});
+  assert.equal(login.status,200);
+  cookie=login.headers.get('set-cookie').split(';')[0];
+  assert.equal((await pause('false')).status,400);
+  const read=()=>voteState(db,event,client(1));
+  const vote=(pair)=>voteState(db,event,client(1),'quick',{pair,choice:'right'});
+  await vote((await read()).pair);
+  const previous=await voteState(db,event,client(1),'rating',rating(0));
+  assert.equal((await pause(true)).status,200);
+  const paused=await read();
+  assert.deepEqual(paused,{...previous,phase:'paused',pair:null});
+  assert.equal((await exportData(db,event)).phase,'paused');
+  await assert.rejects(vote(previous.pair),/暂停/);
+  await assert.rejects(voteState(db,event,client(1),'rating',rating(0)),/暂停/);
+  assert.equal((await voteState(db,second,client(1),'rating',rating(8))).phase,'open');
+  assert.equal((await post(path+'/phase',{phase:'revealed'})).status,409);
+  assert.equal((await pause(false)).status,200);
+  assert.deepEqual(await read(),previous);
+  await vote(previous.pair);
+  assert.equal((await pause(true)).status,200);
+  sql.prepare('UPDATE events SET deadline=1 WHERE id=?').run(event.id);
+  assert.equal((await read()).phase,'closed');
+  assert.equal((await pause(false)).status,409);
+  assert.equal((await post(path,{title:'Extend',deadline:null})).status,409);
+  assert.equal((await post(path+'/phase',{phase:'revealed'})).status,200);
+  assert.equal((await pause(false)).status,409);
+});
+
+test('pause between read and write blocks both ballots and does not create a voter', async t=>{
+  const {db,sql}=setup(t);
+  const read=()=>voteState(db,event,client(1));
+  const state=await read();
+  const batch=db.batch;
+  db.batch=stmts=>{
+    if (stmts.length===5) sql.prepare('UPDATE events SET paused=1 WHERE id=?').run(event.id);
+    return batch(stmts);
+  };
+  for (const [mode,data] of [['quick',{pair:state.pair,choice:'both'}],['rating',rating(0)]]) {
+    sql.prepare('UPDATE events SET paused=0 WHERE id=?').run(event.id);
+    await assert.rejects(voteState(db,event,client(1),mode,data),/暂停/);
+    assert.equal(sql.prepare('SELECT count(*) AS n FROM voters').get().n,0);
+    assert.deepEqual(await read(),{...state,phase:'paused',pair:null});
+  }
+});
+
+test('multi-signal anomalies are reviewed first without automatically dropping any ballots', async t=>{
+  const {db}=setup(t);
+  for (let i=0;i<5;i++) {
+    await voteState(db,event,client(2),'rating',{...rating(i),score:i});
+    await voteState(db,event,client(1),'rating',rating(i));
+  }
+  const [both,one]=await anomalies(db,event);
+  assert.equal(both.priority,true);
+  assert.match(both.reason,/20 秒.*同分/);
+  assert.equal(one.priority,false);
+  assert.doesNotMatch(one.reason,/同分/);
+  assert.equal((await statistics(db,event)).deepCount,10);
+  await moderate(db,event,both.id,true);
+  assert.equal((await anomalies(db,event))[0].id,one.id);
+  assert.equal((await statistics(db,event)).deepCount,5);
+  await moderate(db,event,both.id,false);
+  assert.equal((await statistics(db,event)).deepCount,10);
 });
 
 test('manual exclusion and restoration, cross-event isolation, reveal and masked export', async t => {

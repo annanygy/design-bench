@@ -49,7 +49,7 @@ python3 -B backend/server.py --demo
 
 进入 [online](online/README.md)，使用 Node.js 22.19+ 和 Python 3.11+。执行 `npm ci --ignore-scripts`、`python3 -B prepare.py --demo --out local-packages` 和 `npm run dev`，在[管理后台](http://127.0.0.1:8787/admin/)用本机生成的 `private/online-owner.key` 登录。创建活动、上传展示包、审核并开放投票后，可在[评分站](http://127.0.0.1:8787/)体验。
 
-后台支持截止时间、ECharts 实时统计、异常会话复核、封票、统一揭晓与汇总导出。默认在本机模拟 Workers、D1 和 Workers KV。线上评分使用两个独立的 `workers.dev` 地址，按免费方案配置 Turnstile。详见[操作与部署清单](online/README.md)。
+后台支持截止时间、ECharts 实时统计、异常会话复核、暂停与恢复投票、封票、统一揭晓与汇总导出。默认在本机模拟 Workers、D1 和 Workers KV。线上评分使用两个独立的 `workers.dev` 地址，按免费方案配置 Turnstile。组织者可在本机查看用量提醒。详见[操作与部署清单](online/README.md)。
 
 ## 已持有首期本地资料
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {origins, viewer, challenge, limit, random, hash, owner, login, invited} from '../security.js';
+import {origins, viewer, challenge, limit, sessionLimit, random, hash, owner, login, invited} from '../security.js';
 import gateway from '../gateway.js';
 import worker from '../worker.js';
 
@@ -144,9 +144,9 @@ test('Invite mode fails closed, only the dedicated code works and rotated access
 test('The workers.dev exhibit gateway only forwards signed paths and Range, never credentials',async()=>{
   const origin=settings.DISPLAY_ORIGIN;
   let upstream;
-  const env={DISPLAY_ORIGIN:origin,REVIEWS:{fetch:r=>{upstream=r; return new Response(null,{status:206});}}};
+  const env={DISPLAY_ORIGIN:origin,EXHIBIT_RATE:{limit:async()=>({success:true})},REVIEWS:{fetch:r=>{upstream=r; return new Response(null,{status:206});}}};
   const send=(path,method='GET')=>gateway.fetch(new Request(origin+path,{method,
-    headers:{Cookie:'unrelated=1',Authorization:'unrelated',Range:'bytes=13-'}}),env);
+    headers:{'CF-Connecting-IP':'192.0.2.1',Cookie:'unrelated=1',Authorization:'unrelated',Range:'bytes=13-'}}),env);
   for (const path of ['/api/state','/admin/','/','/exhibits/a/b','/review/../api/state']) {
     assert.equal((await send(path)).status,404);
   }
@@ -155,4 +155,46 @@ test('The workers.dev exhibit gateway only forwards signed paths and Range, neve
   assert.equal((await send('/review/sample')).status,206);
   assert.equal(upstream.url,origin+'/review/sample');
   assert.deepEqual([...upstream.headers],[['range','bytes=13-']]);
+});
+
+test('shared IP: sessions and works have independent budgets, moving networks cannot reset them',async()=>{
+  const buckets=new Map();
+  const once={limit:async({key})=>{
+    assert.match(key,/^[a-f0-9]{64}$/);
+    const success=!buckets.has(key);
+    buckets.set(key,true);
+    return {success};
+  }};
+  const env={...settings,SESSION_RATE:once,EDIT_RATE:once};
+  const first=make({},env), peer=make({},env);
+  const alice=await viewer(first,'round',false), bob=await viewer(peer,'round',false);
+  await sessionLimit(first,alice);
+  await sessionLimit(peer,bob);
+  await sessionLimit(first,alice,'a');
+  await assert.rejects(sessionLimit(first,alice,'a'),status(429));
+  await sessionLimit(peer,bob,'a');
+  await sessionLimit(first,alice,'b');
+  await assert.rejects(sessionLimit(make({'CF-Connecting-IP':'192.0.2.2'},env),alice),status(429));
+  await assert.rejects(sessionLimit(make(),alice),status(503));
+});
+
+test('only a valid event grant can enter the verified bucket, throttling precedes D1',async t=>{
+  const bucket=[];
+  const rate=(name,success)=>({limit:async()=>{bucket.push(name);return {success};}});
+  const env={...settings, VOTE_RATE:rate('normal',false),VERIFIED_RATE:rate('verified',true),
+    SESSION_RATE:rate('session',false),DB:{prepare(){assert.fail('must not query D1');}}};
+  const event='a'.repeat(20);
+  const initial=make({},env),id=await viewer(initial,event,false);
+  const solved=make({'X-Turnstile-Token':random(16)},env);
+  t.mock.method(globalThis,'fetch',async()=>Response.json({success:true,action:'vote',hostname:initial.vote.hostname}));
+  await challenge(solved,id);
+  const cookie=firstCookie(initial)+'; '+firstCookie(solved);
+  const call=(e,c)=>worker.fetch(new Request(settings.VOTE_ORIGIN+'/api/quick?event='+e,
+    {method:'POST',headers:{Origin:settings.VOTE_ORIGIN,'X-DesignBench':'1','CF-Connecting-IP':'192.0.2.1',Cookie:c}}),env);
+  for(const [e,c] of [[event,cookie],['b'.repeat(20),cookie],[event,cookie+'0'],[event,firstCookie(initial)]]) {
+    const result=await call(e,c);
+    assert.equal(result.status,429);
+    assert.equal(result.headers.get('Retry-After'),'60');
+  }
+  assert.deepEqual(bucket,['verified','session','normal','normal','normal']);
 });

@@ -24,9 +24,11 @@ online/local.py
 online/migrations/0001_core.sql
 online/migrations/0002_packages.sql
 online/migrations/0003_sessions.sql
+online/migrations/0004_pause.sql
 online/package-lock.json
 online/package.json
 online/prepare.py
+online/quota.py
 online/security.js
 online/staging.py
 online/tests/browser.py
@@ -35,6 +37,7 @@ online/tests/linked.mjs
 online/tests/pilot.py
 online/tests/security.test.js
 online/tests/test_prepare.py
+online/tests/test_quota.py
 online/tests/test_staging.py
 online/tests/voting.test.js
 online/voting.js

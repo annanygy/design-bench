@@ -38,7 +38,7 @@ export const entryUrl = (entry, path='index.html') =>
   (entry.base || (entry.origin || '') + '/exhibits/' + entry.id + '/') + path;
 export const cover = (entry, device='desktop', chapter=0) => entryUrl(entry, (device==='mobile'?'m':'d') + chapter + (entry.demo || entry.ext==='svg'?'.svg':'.jpg'));
 export const gradeCount = state => Object.keys(state.ratings).length;
-export const phaseText = state => ({open:'盲评中', closed:'已封票', revealed:'已揭晓'})[state.phase];
+export const phaseText = state => ({open:'盲评中', paused:'投票已暂停', closed:'已封票', revealed:'已揭晓'})[state.phase];
 export function deviceControl(device) {
   return `<div class="segments devices" role="group" aria-label="预览设备">${['desktop','mobile'].map((type,i) => {
     const label = i ? '手机' : '桌面';

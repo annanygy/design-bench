@@ -27,18 +27,65 @@ export async function storeArchive(kv,key,bytes) {
   }
 }
 
-export async function readRange(kv,key,start,length) {
+// A private named cache, never caches.default. Only cache bytes belonging to one
+// approved file, clipped at the same boundaries as KV. Even a one-byte Range
+// request fetches at most the KV blocks it needed before. Immutable archive IDs
+// invalidate old bytes without caching the D1 visibility decision or URL tokens.
+export async function memberCache(ctx,origin,key,start,size) {
+  if (!ctx?.waitUntil || !globalThis.caches?.open) return null;
+  try {
+    const cache=await caches.open('designbench-members-v1');
+    const material=new TextEncoder().encode(JSON.stringify([key,start,size]));
+    const digest=await crypto.subtle.digest('SHA-256',material);
+    const id=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+    return {cache,ctx,start,end:start+size,base:origin+'/.member-cache/'+id+'/'};
+  } catch {
+    return null; // Cache support is optional; KV remains authoritative.
+  }
+}
+
+async function segment(kv,key,index,member) {
+  const blockStart=index*CHUNK;
+  const from=member ? Math.max(0,member.start-blockStart) : 0;
+  const to=member ? Math.min(CHUNK,member.end-blockStart) : CHUNK;
+  const url=member && member.base+index;
+  if (member) {
+    try {
+      const hit=await member.cache.match(url);
+      if (hit?.status===200) {
+        const bytes=new Uint8Array(await hit.arrayBuffer());
+        if (bytes.length===to-from) return {bytes,from};
+      }
+    } catch { /* cache errors should not interrupt a vote */ }
+  }
+  const block=await kv.get(part(key,index),'arrayBuffer');
+  if (!block || (member && block.byteLength<to)) return null;
+  const bytes=new Uint8Array(block).subarray(from,to);
+  if (member) {
+    const store=async()=>{
+      const response=new Response(bytes,{headers:{
+        'Cache-Control':'public, max-age=1800','Content-Type':'application/octet-stream'
+      }});
+      await member.cache.put(url,response);
+    };
+    member.ctx.waitUntil(store().catch(()=>{}));
+  }
+  return {bytes,from};
+}
+
+export async function readRange(kv,key,start,length,member=null) {
   const end=start+length;
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(length) ||
-      start<0 || length<1 || end>LIMIT) throw new RangeError('Invalid archive range');
+      start<0 || length<1 || end>LIMIT || (member && (start<member.start || end>member.end)))
+    throw new RangeError('Invalid archive range');
   const result=new Uint8Array(length);
   for (let pos=start; pos<end;) {
     const index=Math.floor(pos/CHUNK);
     const offset=pos%CHUNK, count=Math.min(CHUNK-offset,end-pos);
-    const block=await kv.get(part(key,index),'arrayBuffer');
+    const block=await segment(kv,key,index,member);
     // A new key may still be propagating. Never serve a partial or padded file.
-    if (!block || block.byteLength<offset+count) return null;
-    result.set(new Uint8Array(block,offset,count),pos-start);
+    if (!block || block.bytes.length<offset-block.from+count) return null;
+    result.set(block.bytes.subarray(offset-block.from,offset-block.from+count),pos-start);
     pos+=count;
   }
   return result;

@@ -53,7 +53,13 @@ async function api(action='state',data,answer) {
     headers:{'Content-Type':'application/json','X-DesignBench':'1',...(answer?{'X-Turnstile-Token':answer}:{})},
     body:JSON.stringify(data)
   }:{cache:'no-store'});
-  const body=await response.json();
+  // Rate or quota errors at the edge can be HTML, not JSON. Never auto-replay
+  // an unconfirmed ballot or replace the editor and its unsaved text.
+  if(response.status===429) throw new Error(data
+    ? '提交暂时受限，请保留此页，1 分钟后再试。'
+    : '访问暂时受限，请稍后再试。');
+  const body=await response.json().catch(()=>null);
+  if(!body) throw new Error('服务暂时不可用，请稍后重试。');
   if(response.status===401 && body.invite) {
     if(data) throw new Error('内测会话已过期，请刷新后重新输入邀请码');
     return body;
@@ -108,7 +114,7 @@ function eventBar() {
   const date=event.deadline?new Date(event.deadline).toLocaleString('zh-CN',{dateStyle:'medium',timeStyle:'short'}):'';
   return `<div class="event-bar"><div class="bound">
     <select id="event-picker" aria-label="切换评测活动">${events.map(e=>`<option value="${e.id}" ${e.id===event.id?'selected':''}>${esc(e.title)}</option>`).join('')}</select>
-    <span>${phaseText(state)}${date && state.phase==='open'?' · 截止 '+date:''}</span>
+    <span>${phaseText(state)}${date && ['open','paused'].includes(state.phase)?' · 截止 '+date:''}</span>
   </div></div>`;
 }
 function shell(content) {

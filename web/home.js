@@ -28,7 +28,8 @@ export function home(state, ctx) {
         <h1>你愿意为哪款耳机<br>花 <span>3,299</span> 元？</h1>
         <p>${state.demo?'用同一版式的不同配色体验盲评。<br>可试用双稿对照、长图和个人结果导出。':`同一道考题，${entries.length} 份 AI 设计。<br>先体验真实网页，再揭晓每份设计背后的方法。`}</p>
         <div class="actions">
-        ${open && state.pair ? `<a class="button primary" href="#quick">${icon('quick',20)}${state.quickCount?'继续快评':'快速盲评'}</a>` :
+        ${state.phase==='paused'?'<button class="button primary" data-action="retry">刷新投票状态</button>':
+          open && state.pair ? `<a class="button primary" href="#quick">${icon('quick',20)}${state.quickCount?'继续快评':'快速盲评'}</a>` :
           `<a class="button primary" href="#${open?'mine/quick':'ranking'}">${open?'快评结果':'查看评测榜'} ${icon('arrow')}</a>`}
         <a class="button light" href="#deep/${deep}">${icon('sliders',20)}${open?(done?'回看评分':rated?'继续深评':'深度盲评'):'浏览作品'}</a>
         </div>
@@ -78,7 +79,7 @@ export function choose(state) {
     ${[true,false].map(quick => {
       const pair=(quick && state.pair ? state.pair.map(id=>state.entries.find(e=>e.id===id)):state.entries);
       const entry=state.entries.find(e=>e.id===nextId(state));
-      const label=quick?(state.phase!=='open'?'投票已结束':!state.pair?'全部组合已看完':state.quickCount?'继续快评':'开始快评'):(state.phase!=='open'?'浏览作品':count?'继续深评':'开始深评');
+      const label=quick?(state.phase==='paused'?'快评已暂停':state.phase!=='open'?'投票已结束':!state.pair?'全部组合已看完':state.quickCount?'继续快评':'开始快评'):(state.phase!=='open'?'浏览作品':count?'继续深评':'开始深评');
       const url=quick?'quick':'deep/'+entry.id;
       return `<article>
       <a class="choose-images" href="#${url}">${(quick?pair.slice(0,2):[entry]).map(e=>`<img src="${cover(e)}" alt="作品 ${e.label}">`).join('')}</a>

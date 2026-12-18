@@ -1,0 +1,2 @@
+-- Pause only gates submissions. Existing rounds keep their phase and deadline.
+ALTER TABLE events ADD COLUMN paused INTEGER NOT NULL DEFAULT 0 CHECK (paused IN (0,1));

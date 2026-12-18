@@ -4,10 +4,11 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => document.querySelectorAll(selector);
 const modal = $('#modal');
 const apiRoot = '/api/admin';
-const phases = {draft:'草稿', open:'投票中', closed:'已封票', revealed:'已揭晓'};
+const phases = {draft:'草稿', open:'投票中', paused:'已暂停', closed:'已封票', revealed:'已揭晓'};
 const statuses = {pending:'待审核', approved:'已通过', rejected:'已驳回'};
 const axes = ['产品设计', '网页设计', '商业合理性', '完整体验'];
-const pollInterval = 15000;
+const slowAfter = 120000, stopAfter = 300000;
+let lastActivity = Date.now(), lastPoll = 0;
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g,
   ch => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[ch]));
 const localTime = value => new Date(value).toLocaleString('zh-CN',
@@ -76,14 +77,33 @@ async function api(path, data) {
 // A write supersedes any outstanding read. An older poll must never replace a new selection.
 function schedulePoll() {
   clearTimeout(pollTimer);
-  if ($('#workspace').hidden) return;
+  if (document.hidden || $('#workspace').hidden) return;
+  const idle = Date.now()-lastActivity;
+  if (idle >= stopAfter) {
+    $('#sync').textContent = '闲置中，自动刷新已暂停';
+    return;
+  }
+  const interval = idle >= slowAfter ? 60000 : 15000;
   pollTimer = setTimeout(() => {
-    if (document.hidden || modal.open || writing || loading) schedulePoll();
+    const idleNow = Date.now()-lastActivity;
+    if (document.hidden || modal.open || writing || loading || idleNow >= stopAfter ||
+        (idleNow >= slowAfter && Date.now()-lastPoll < 60000)) schedulePoll();
     else refresh(undefined, true);
-  }, pollInterval);
+  }, Math.min(interval, stopAfter-idle));
+}
+
+function resumePolling(force = false) {
+  const idle = Date.now()-lastActivity;
+  lastActivity = Date.now();
+  if (document.hidden || $('#workspace').hidden || writing || loading) return;
+  if (!force && idle < slowAfter) return;
+  if (!modal.open && (force || Date.now()-lastPoll >= 15000)) refresh(undefined,true);
+  else schedulePoll();
 }
 
 async function refresh(id = detail?.event.id, background = false) {
+  if (!background) lastActivity = Date.now();
+  lastPoll = Date.now();
   const current = ++version;
   loading = true;
   $('#refresh').setAttribute('aria-busy','true');
@@ -202,22 +222,26 @@ function render() {
   const expired = event.deadline != null && event.deadline <= Date.now();
   const allowOpen = approved >= 2 && approved <= 20 && !pending && !expired;
   const path = '/?event='+encodeURIComponent(event.id);
-  const next = {draft:['open','开启投票'],open:['closed','封票'],closed:['revealed','统一揭晓']}[event.phase];
+  const paused = event.phase==='paused';
+  const voting = paused || event.phase==='open';
+  const next = voting?['closed','封票']:{draft:['open','开启投票'],closed:['revealed','统一揭晓']}[event.phase];
   replace('#event-head',`<div class="row">
     <div class="event-title"><h1>${escapeHtml(event.title)}</h1>
       <p class="sub">${event.deadline ? '截止时间　'+localTime(event.deadline) : '未设置自动截止时间'}
-      ${['open','draft'].includes(event.phase)?'<button id="edit" class="button link">编辑活动</button>':''}</p></div>
+      ${voting || event.phase==='draft'?'<button id="edit" class="button link">编辑活动</button>':''}</p></div>
     <div class="actions">
       ${event.phase!=='draft'?`<a class="button" href="${path}" target="_blank" rel="noopener noreferrer">
       查看前台<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>`:''}
-      ${next?`<button id="phase" data-phase="${next[0]}" class="${event.phase==='open'?'warn':'primary'}"
+      ${voting?`<button id="pause" data-paused="${!paused}" class="${paused?'primary':'button'}">${paused?'恢复投票':'暂停投票'}</button>`:''}
+      ${next?`<button id="phase" data-phase="${next[0]}" class="${voting?'warn':'primary'}"
         ${event.phase==='draft'&&!allowOpen?'disabled':''}>${next[1]}</button>`:''}
     </div>
     </div>
     ${event.phase==='draft'&&!allowOpen?`<p class="hint">${expired?'请更新已过期的截止时间。':''}${pending?'请先处理全部待审作品。':''}${approved<2?'至少通过 2 份作品才能开启投票。':''}</p>`:''}
-    <ol class="steps" aria-label="活动阶段">${Object.entries(phases).map(([key,text],i) => {
-      const current = Object.keys(phases).indexOf(event.phase);
-      return `<li ${i===current?'class="current" aria-current="step"':i<current?'class="past"':''}>${text}</li>`;
+    ${paused?'<p class="hint">投票已暂停，作品仍可浏览。原截止时间继续生效。</p>':''}
+    <ol class="steps" aria-label="活动阶段">${['draft',paused?'paused':'open','closed','revealed'].map((key,i,steps) => {
+      const current = steps.indexOf(event.phase);
+      return `<li ${i===current?'class="current" aria-current="step"':i<current?'class="past"':''}>${phases[key]}</li>`;
     }).join('')}</ol>`);
   $('#pending').textContent = pending || '';
   $('#flagged').textContent = anomalies.filter(a=>!a.excluded).length || '';
@@ -285,10 +309,10 @@ function renderAnomalies() {
   const {anomalies,event} = detail;
   const locked = event.phase === 'revealed';
   replace('#anomalies',`<div class="row"><div><h2>异常复核</h2>
-    <p class="sub">${locked?'活动已揭晓，复核结果已锁定。':'标记只供复核。排除会话后，该会话的快评与深评都不参与统计。'}</p></div></div>
+    <p class="sub">${locked?'活动已揭晓，复核结果已锁定。':'命中两项以上规则的会话优先复核。标记不会自动扣票，人工排除会同时移除该会话的快评和深评统计。'}</p></div></div>
     ${!anomalies.length?'<p class="empty">暂无异常会话</p>':''}
     ${anomalies.map(a => `<article class="flag">
-      <div class="summary"><h3><span class="entry-tag ${a.excluded?'rejected':''}">${a.excluded?'已排除':'计票中'}</span>${escapeHtml(a.reason)}</h3>
+      <div class="summary"><h3><span class="entry-tag ${a.excluded?'rejected':''}">${a.excluded?'已排除':'计票中'}</span>${a.priority&&!a.excluded&&!locked?'<span class="entry-tag rejected">优先复核</span>':''}${escapeHtml(a.reason)}</h3>
         <p class="sub">会话 ${escapeHtml(a.id)}　快评 ${a.quickCount} 组　深评 ${a.deepCount} 份</p></div>
       ${locked?'':`<button class="${a.excluded?'':'warn'}" data-action="${a.excluded?'restore':'exclude'}" data-id="${escapeHtml(a.id)}">${a.excluded?'恢复计票':'排除会话'}</button>`}
     </article>`).join('')}`);
@@ -451,6 +475,15 @@ function changePhase(phase) {
     () => save(eventPath(event.id)+'/phase',{phase},'活动已更新为「'+phases[phase]+'」'),phase!=='open');
 }
 
+function setPaused(paused) {
+  const {event} = detail;
+  const label = paused?'暂停投票':'恢复投票';
+  const message = paused?'暂停快评、深评和改分。已提交的票会保留，作品仍可浏览。可在封票或截止前恢复。'
+    :'重新接受快评、深评和改分。已提交的票和截止时间保持不变。';
+  ask(label+'？',`「${event.title}」${message}`,'确认'+label,
+    () => save(eventPath(event.id)+'/pause',{paused},paused?'已暂停投票':'已恢复投票'));
+}
+
 function review(id, approve) {
   const entry = detail.entries.find(row=>row.id===id);
   if (!entry) return;
@@ -490,6 +523,7 @@ $('#workspace').addEventListener('click',event => {
   if (button.id === 'edit') return eventForm(false);
   if (button.id === 'upload') return uploadForm();
   if (button.id === 'phase') return changePhase(phase);
+  if (button.id === 'pause') return setPaused(button.dataset.paused==='true');
   if (action === 'approve' || action === 'reject') return review(id,action==='approve');
   if (action === 'exclude' || action === 'restore') moderate(id,action==='exclude');
 });
@@ -497,7 +531,11 @@ new ResizeObserver(() => {
   const width = $('#chart').clientWidth;
   if (chart && width && width!==chart.getWidth()) renderStats();
 }).observe($('#chart'));
+for (const type of ['click','keydown','wheel','touchstart','pointermove']) {
+  document.addEventListener(type,() => resumePolling(),{passive:true});
+}
 document.addEventListener('visibilitychange',() => {
-  if (!document.hidden && !$('#workspace').hidden && !modal.open && !writing && !loading) refresh(undefined,true);
+  if (document.hidden) clearTimeout(pollTimer);
+  else resumePolling(true);
 });
 refresh();

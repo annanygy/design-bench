@@ -19,8 +19,8 @@ npm run dev
 3. 上传至少两份 `local-packages/demo-*.zip`，填入演示用的模型与技能、四项初评、可选说明。样例只供验收。实际录入时，身份、四项分数和初评说明会在揭晓后公开。不要写私人备注。
 4. 在「作品审核」逐份检查匿名预览，通过或驳回。最多上传 20 份，须完成全部审核，至少通过两份，通过的无技能基线至多一份。开放投票后作品名单固定。驳回的稿件不会进入前台。
 5. 点击「开启投票」，用无痕窗口打开[评分站](http://127.0.0.1:8787/)。可复制指定活动的 `?event=…` 链接。快评和深评各自提交、看结果、导出。展品从 `http://localhost:8787` 读取，该主机没有评分或管理接口。
-6. 返回「实时统计」查看 ECharts 和明细。后台在可见且未编辑时每 15 秒刷新，另有手动刷新。可切换深评均分、快评偏好率。CSV 与 JSON 是去标识汇总，不含个人投票、个人评语、审核编号和登录信息。揭晓前还会隐藏作品身份和 AI 初评。
-7. 核对异常后手动封票，或等待截止。到期瞬间按数据库时钟拒绝写入，无需等待定时任务。封票后仍能复核。**确认统一揭晓后不可撤回，复核结果也随之锁定**。每份作品在对应模式达到 5 个有效会话才公布该项统计和排名。
+6. 返回「实时统计」查看 ECharts 和明细。后台在可见且未编辑时每 15 秒刷新，闲置 2 分钟后降为每分钟一次，闲置 5 分钟或隐藏页面后停止。返回或操作页面可恢复，也可手动刷新。可切换深评均分、快评偏好率。CSV 与 JSON 是去标识汇总，不含个人投票、个人评语、审核编号和登录信息。揭晓前还会隐藏作品身份和 AI 初评。
+7. 遇到异常可先用「暂停投票」，已提交的票和原截止时间不变，作品仍可浏览。在截止或封票之前可恢复投票。核对异常后手动封票，或等待截止。到期瞬间按数据库时钟拒绝写入，无需等待定时任务。封票后仍能复核。**确认统一揭晓后不可撤回，复核结果也随之锁定**。每份作品在对应模式达到 5 个有效会话才公布该项统计和排名。
 
 按 Control+C 停止，再执行 `npm run dev` 可继续使用本机数据。端口冲突时用 `npm run dev -- --port 8788`，评测站须用 `127.0.0.1` 打开。首次启动在 `private/` 创建两份本地随机密钥，存储位于 `online/.wrangler/state/`。备份时将这些资料单独加密保存，排除 Git、源码包和静态资源。更换管理密钥可使旧管理会话失效。更换签名密钥也会使匿名身份失效，评测中请保持不变。
 
@@ -40,9 +40,9 @@ python3 -B prepare.py ../results/entry/anonymous.zip --trusted --out local-packa
 
 - 管理密钥须为高熵随机值。服务端只配置其 SHA-256 摘要。登录后用 HttpOnly 会话，8 小时失效，退出立即撤销。管理页面可以打开登录框，管理数据及操作均需验证。掌握密钥的人可执行全部管理操作。
 - 线上通过 [Turnstile 服务端校验](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)核对成功状态、主机名和 `vote` 动作。通过后仅当前匿名身份在当前活动获 15 分钟有效期。缺少验证配置时拒绝投票。只有指定的双回环 HTTP 站点跳过验证。
-- [限流绑定](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)按来源地址的带密钥摘要区分请求。每 60 秒的配置阈值为登录 6 次、投票接口 60 次、读取活动状态 180 次。各边缘节点分别计数，更新期间可能多放行少量请求。精确去重由 D1 负责。匿名身份使用有签名的浏览器 Cookie，期限 365 天，每场派生独立编号。D1 不保存原始 IP。清理 Cookie、切换设备或更换出口会影响判定，无法保证一人一票。
-- 同一会话与活动每对稿件只能提交一次。深评按作品更新，改分不增加票数。10 秒内连续 5 组有效快评、20 秒内连续 5 份深评、至少 5 份深评全部同分均会标记。管理员可排除或恢复该会话在当前活动的全部投票。保留原始记录，标记本身不会扣票。
-- 展示站仅提供审核允许的单个资源。D1 持有索引和审核结果。评分 Worker 每次核验权限后，从私有 [Workers KV](https://developers.cloudflare.com/kv/) 读取所需的二进制分块，按文件边界返回请求的字节范围。配合 iframe 沙箱、独立源、CSP、同源请求校验和主机限定 Cookie。请保留人工审核。
+- [限流绑定](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)按不同用途分开计数。每 60 秒按来源限制登录 6 次、未获验证通行的提交请求 60 次、已验证提交请求 360 次、读取活动状态 180 次、展示请求 1,200 次。另按每场匿名会话限制提交请求 60 次，其中同稿深评最多 12 次。请求包括重试。限流后保留当前选择或草稿供手动重试。各边缘节点分别计数，更新期间可能多放行少量请求。精确去重由 D1 负责。匿名身份使用有签名的浏览器 Cookie，期限 365 天，每场派生独立编号。D1 不保存原始 IP。清理 Cookie、切换设备或更换出口会影响判定，无法保证一人一票。
+- 同一会话与活动每对稿件只能提交一次。深评按作品更新，改分不增加票数，内容完全相同的重试不更新评分行。10 秒内连续 5 组有效快评、20 秒内连续 5 份深评、至少 5 份深评全部同分均会标记。命中多个条件时优先复核。管理员可排除或恢复该会话在当前活动的全部投票。保留原始记录，标记本身不会扣票。
+- 展示站仅提供审核允许的单个资源。D1 持有索引和审核结果。评分 Worker 每次核验权限和审核状态后，才复用已批准文件在当前节点的[短时缓存](https://developers.cloudflare.com/workers/runtime-apis/cache/)。仅缓存单个文件在块内的部分，最长 30 分钟。管理预览绕过缓存，缓存不可用时回退私有 [Workers KV](https://developers.cloudflare.com/kv/)。配合 iframe 沙箱、独立源、CSP、同源请求校验和主机限定 Cookie。请保留人工审核。
 
 ## 邀请制预发布
 
@@ -60,8 +60,14 @@ python3 -B prepare.py ../results/entry/anonymous.zip --trusted --out local-packa
 
 - 按账户核算 [KV 额度](https://developers.cloudflare.com/kv/platform/pricing/)。免费存储为 1 GB，每日最多读 10 万个键，写、删和列举各 1,000 次。每包按 2 MiB 分块，24 MiB 的包最多写 12 个键。上传时使用新键，写完才提交 D1 索引。写入失败时尝试清理，超额后等待额度恢复，切勿升级套餐。
 - 新分块在其他地区[可能延迟 60 秒以上](https://developers.cloudflare.com/kv/concepts/how-kv-works/)。已授权的读取遇到分块缺失时返回不可缓存的 503，请稍后重试。不要重复上传或绕开审核。展示域不提供存储列表或整包下载。
-- [Workers Free](https://developers.cloudflare.com/workers/platform/pricing/) 每天最多 10 万次动态请求，每次 CPU 时间上限 10 毫秒。这里保留 [Worker 优先路由](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/)，加载页面也占请求额度。请从小型合成包开始验证，记录各端实际用量，本机能上传的大小不保证云端能处理。超额时缩小内测范围或暂缓测试。
+- [Workers Free](https://developers.cloudflare.com/workers/platform/pricing/) 每天最多 10 万次动态请求，每次 CPU 时间上限 10 毫秒。两个独立 Worker 的配置只让明确列出的公开脚本、样式和图标[直接走静态托管](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/)。网页入口、验证、下载及作品仍经过 Worker。独立展示入口先限流再转交评分服务。单 Worker 双主机配置须保持全部路径优先执行 Worker。已进入 Worker 的请求即使被限流也可能计入额度。请从小型合成包开始验证，记录各端实际用量，本机能上传的大小不保证云端能处理。超额时缩小内测范围或暂缓测试。
 - 评审、会话、去重和票数仍在 [D1](https://developers.cloudflare.com/d1/platform/pricing/)。每日行读取和行写入额度分别为 500 万和 10 万。记录实际用量时应包含索引更新和管理后台轮询。
+
+### 本机用量提醒
+
+在组织者已授权的机器上，使用项目专属 Wrangler 配置。将目标 Cloudflare 账号 ID 的 UTF-8 字符串（不含换行）的 SHA-256 小写十六进制摘要保存在私有目录 `private/cloudflare-staging/beta/account.sha256`。工具只匹配此账号，并使用当前授权查询汇总。不要把访问凭据放进前端、命令行参数或公共仓库。
+
+在仓库根目录运行 `python3 -B online/quota.py`。追加 `--watch` 可每 5 分钟在终端检查，按 Ctrl+C 结束。达到 70% 提醒，90% 紧急，100% 提示达到参考上限。日用量按账号汇总，北京时间 08:00 重置。[分析数据](https://developers.cloudflare.com/analytics/graphql-api/)可能有采样和延迟，内部调用、其他项目等会影响估算。缺失指标显示未知，请对照 Cloudflare 控制台。监控不常驻云端，不自动暂停投票。建议在大范围分享前开启监控，优先复核异常，必要时暂停并在恢复后检查票数。
 
 ## 云端接入清单
 
@@ -69,9 +75,9 @@ python3 -B prepare.py ../results/entry/anonymous.zip --trusted --out local-packa
 
 1. 从审核后的源码快照准备 GitHub 仓库，遵循[发布检查](../docs/验证与维护.md)。不推送本机私有资料和未经检查的历史。不要把仓库根目录、`web/` 或 `.wrangler/` 当作公开静态目录。
 2. 准备两个独立 HTTPS 主机，推荐使用不同注册域名。将 [生产模板](wrangler.production.toml.example) 复制为忽略文件 `wrangler.production.toml`，把两个 [Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) 与对应的 `VOTE_ORIGIN`、`DISPLAY_ORIGIN` 同步替换，源地址末尾不加斜杠。保留 `workers_dev = false`、`preview_urls = false` 和 [`run_worker_first = true`](https://developers.cloudflare.com/workers/static-assets/binding/)，避免静态文件绕过展示域隔离。
-3. 配置专用 [D1](https://developers.cloudflare.com/d1/worker-api/d1-database/) 名称与 UUID、私有 KV 命名空间 ID、四个独立的限流命名空间。确认部署账号的额度与费用。Turnstile 仅允许评分域名，在模板填公开站点键。
+3. 配置专用 [D1](https://developers.cloudflare.com/d1/worker-api/d1-database/) 名称与 UUID、私有 KV 命名空间 ID、八个独立的限流命名空间。确认部署账号的额度与费用。Turnstile 仅允许评分域名，在模板填公开站点键。
 4. 为生产环境另生成至少 32 字节的随机管理密钥，采用 64 字符十六进制文本，并安全保管。用无换行 UTF-8 文本计算其小写 SHA-256 摘要作为 `OWNER_KEY_HASH`。另生成独立的随机 `SIGNING_KEY`。生产模板默认要求邀请码。将独立的 `INVITE_KEY_HASH`、上述两项和 `TURNSTILE_SECRET` 只写入 Worker Secrets，不进配置文件、日志、前端或 Git。切勿复用本机值。生产配置下的应用须在密钥齐全后才可用。
-5. 在 `online/` 运行 `npm run build` 和 `npx wrangler deploy --dry-run --config wrangler.production.toml` 检查绑定。正式变更时单独审批远端 D1 迁移、密钥配置和部署，全程显式选择生产配置。迁移目录为 [migrations](migrations/0001_core.sql)，按编号应用。定时任务每 5 分钟整理已到期的活动和管理会话。
+5. 在 `online/` 运行 `npm run build` 和 `npx wrangler deploy --dry-run --config wrangler.production.toml` 检查绑定。正式变更时单独审批远端 D1 迁移、密钥配置和部署，全程显式选择生产配置。迁移目录为 [migrations](migrations/0001_core.sql)，按编号应用。旧环境升级时先应用 0004_pause.sql，为原活动添加默认关闭的暂停开关，再部署展示入口和评分服务。定时任务每 5 分钟整理已到期的活动和管理会话。
 6. 真实验收应覆盖 Turnstile 有效、失败与重放，跨域请求、拒绝未审稿、缓存策略、HTTPS Cookie、KV 跨块读取与音频拖动、定时封票、备份恢复以及预期并发下的成本。只在展品分发许可单独通过后开放评测。
 
 ## 验证

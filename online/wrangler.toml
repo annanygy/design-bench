@@ -49,3 +49,23 @@ crons = ["*/5 * * * *"]
 name = "INVITE_RATE"
 namespace_id = "40104"
 simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "VERIFIED_RATE"
+namespace_id = "40105"
+simple = { limit = 360, period = 60 }
+
+[[ratelimits]]
+name = "SESSION_RATE"
+namespace_id = "40106"
+simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "EDIT_RATE"
+namespace_id = "40107"
+simple = { limit = 12, period = 60 }
+
+[[ratelimits]]
+name = "EXHIBIT_RATE"
+namespace_id = "40108"
+simple = { limit = 1200, period = 60 }

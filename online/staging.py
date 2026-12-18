@@ -59,7 +59,16 @@ def configs(subdomain, database_id, site_key, namespace_id, *, link_event=None):
     main['kv_namespaces'][0]['id']=namespace_id
     for index, binding in enumerate(main['ratelimits'],1):
         binding['namespace_id']=str(45000+index)
-    gateway=dict(main='gateway.js',name=media,workers_dev=True,preview_urls=False,
+    # Only the split-host deployment can bypass the Worker for public UI files.
+    # Keep HTML, downloads, the API and every private route behind their existing checks.
+    public_ui = ('mark.svg','app.js','home.js','long-view.js','pages.js','personal.js',
+                 'rating.js','studio.js','ui.js','base.css','studio.css',
+                 'admin/admin.css','admin/admin.js','admin/echarts.min.js')
+    main['assets']['run_worker_first'] = ['/*', *('!/'+path for path in public_ui)]
+    media_limit = next(item for item in main['ratelimits'] if item['name']=='EXHIBIT_RATE')
+    main['ratelimits'].remove(media_limit)
+    main['vars']['DISPLAY_GATEWAY']='1'
+    gateway=dict(ratelimits=[media_limit],main='gateway.js',name=media,workers_dev=True,preview_urls=False,
                  compatibility_date=main['compatibility_date'],send_metrics=False,
                  vars=dict(DISPLAY_ORIGIN=display),services=[dict(binding='REVIEWS',service=root)])
     return main, gateway

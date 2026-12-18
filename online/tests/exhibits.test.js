@@ -7,7 +7,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {upload,display,previewUrl,reviewBase} from '../exhibits.js';
-import {CHUNK, LIMIT, readRange, storeArchive} from '../kv.js';
+import {CHUNK, LIMIT, memberCache, readRange, storeArchive} from '../kv.js';
+import gateway from '../gateway.js';
 
 function sample() {
   const dir=mkdtempSync(join(tmpdir(),'designbench-archive-'));
@@ -40,6 +41,7 @@ function setup(t) {
   const env={
     DISPLAY_ORIGIN:'https://entries.example',VOTE_ORIGIN:'https://vote.example',
     SIGNING_KEY:crypto.randomUUID(),
+    EXHIBIT_RATE:{limit:async()=>({success:true})},
     DB:{
       prepare(text) {
         const stmt=sql.prepare(text);
@@ -72,8 +74,124 @@ function setup(t) {
       }
     }
   };
-  return {sql,env,objects,fetch:(url,init)=>display(new Request(url,init),env)};
+  return {sql,env,objects,fetch:(url,init,ctx)=>display(new Request(url,init),env,ctx)};
 }
+
+function edge(t) {
+  const previous=Object.getOwnPropertyDescriptor(globalThis,'caches');
+  t.after(()=>{
+    if (previous) Object.defineProperty(globalThis,'caches',previous);
+    else delete globalThis.caches;
+  });
+  const entries=new Map(), pending=[];
+  const cache={
+    async put(key,res) { entries.set(key,new Uint8Array(await res.arrayBuffer())); },
+    async match(key) { if (entries.has(key)) return new Response(entries.get(key)); }
+  };
+  const open=async name=>{
+    assert.equal(name,'designbench-members-v1');
+    return cache;
+  };
+  Object.defineProperty(globalThis,'caches',{value:{open},configurable:true});
+  return {cache,entries,waitUntil:p=>pending.push(p),flush:()=>Promise.all(pending)};
+}
+
+test('warm file cache is gated by every signature and D1 decision; previews stay separate',async t=>{
+  const {sql,env,fetch}=setup(t), ctx=edge(t);
+  env.ACCESS_MODE='invite';
+  env.INVITE_KEY_HASH='a'.repeat(64);
+  const {id}=await upload(env,event,form());
+  sql.exec("UPDATE events SET phase='open'; UPDATE entries SET status='approved'");
+  const link=await reviewBase(env,id)+'d0.svg';
+  const get=t.mock.method(env.FILES,'get');
+  const first=await fetch(link,{},ctx);
+  const body=new Uint8Array(await first.arrayBuffer());
+  await ctx.flush();
+  assert.equal(get.mock.callCount(),1);
+  assert.equal(ctx.entries.size,1);
+  const [[key,bytes]]=[...ctx.entries];
+  assert.doesNotMatch(key,/review|preview|\.zip/);
+  assert.deepEqual(bytes,body);
+  const later=Date.now()+500;
+  const clock=t.mock.method(Date,'now',()=>later);
+  const next=await reviewBase(env,id);
+  const res=await fetch(next+'d0.svg?variant=2',{headers:{Range:'bytes=-17'}},ctx);
+  assert.equal(res.status,206);
+  assert.equal(res.headers.get('cache-control'),'private, no-store');
+  assert.ok(res.headers.get('content-security-policy').includes(next));
+  assert.deepEqual(new Uint8Array(await res.arrayBuffer()),body.slice(-17));
+  assert.equal(get.mock.callCount(),1);
+  const matches=t.mock.method(ctx.cache,'match');
+  assert.equal((await fetch(next+'d0.svg',{method:'HEAD'},ctx)).status,200);
+  assert.equal((await fetch(next+'d0.svg',{headers:{Range:'bytes=999999-'}},ctx)).status,416);
+  assert.equal((await fetch(new URL('./d0.svg',await previewUrl(env,id)),{},ctx)).status,200);
+  assert.equal(get.mock.callCount(),2);
+  env.INVITE_KEY_HASH='b'.repeat(64);
+  assert.equal((await fetch(link,{},ctx)).status,404);
+  env.INVITE_KEY_HASH='a'.repeat(64);
+  sql.exec("UPDATE entries SET status='rejected'");
+  assert.equal((await fetch(link,{},ctx)).status,404);
+  sql.exec("UPDATE entries SET status='approved'; UPDATE events SET phase='draft'");
+  assert.equal((await fetch(link,{},ctx)).status,404);
+  sql.exec("UPDATE events SET phase='open'");
+  clock.mock.mockImplementation(()=>later+3601000);
+  assert.equal((await fetch(link,{},ctx)).status,404);
+  assert.equal(matches.mock.callCount(),0);
+});
+
+test('cross-block Range warms only intersecting member bytes and survives cache faults',async t=>{
+  const {env}=setup(t),ctx=edge(t);
+  const data=new Uint8Array(2*CHUNK+15);
+  data.set([11,12,13,14],CHUNK-2);
+  await storeArchive(env.FILES,'sample',data);
+  const get=t.mock.method(env.FILES,'get');
+  const start=CHUNK-100, size=CHUNK+103;
+  const member=await memberCache(ctx,env.DISPLAY_ORIGIN,'sample',start,size);
+  const read=(offset,length)=>readRange(env.FILES,'sample',offset,length,member);
+  assert.deepEqual(await read(CHUNK-1,2),data.slice(CHUNK-1,CHUNK+1));
+  await ctx.flush();
+  assert.equal(get.mock.callCount(),2);
+  assert.deepEqual([...ctx.entries.values()].map(v=>v.length),[100,CHUNK]);
+  assert.deepEqual(await read(start,size),data.slice(start,start+size));
+  assert.equal(get.mock.callCount(),3);
+  await ctx.flush();
+  assert.deepEqual(await read(CHUNK-2,4),data.slice(CHUNK-2,CHUNK+2));
+  assert.equal(get.mock.callCount(),3);
+  await assert.rejects(read(start-1,1),RangeError);
+  await assert.rejects(read(start+size,1),RangeError);
+  ctx.cache.match=async()=>new Response(new Uint8Array(2));
+  ctx.cache.put=async()=>{throw new Error('cache unavailable');};
+  assert.deepEqual(await read(start,5),data.slice(start,start+5));
+  ctx.cache.match=async()=>{throw new Error('cache unavailable');};
+  assert.deepEqual(await read(start,5),data.slice(start,start+5));
+  await ctx.flush();
+  assert.equal(get.mock.callCount(),5);
+});
+
+test('display throttling blocks before the gateway forwards or a direct host touches D1',async t=>{
+  const {env,fetch}=setup(t);
+  const {id}=await upload(env,event,form());
+  const url=await previewUrl(env,id);
+  const db=t.mock.method(env.DB,'prepare');
+  const keys=[];
+  env.EXHIBIT_RATE.limit=async({key})=>{keys.push(key);return {success:false};};
+  const headers={'CF-Connecting-IP':'192.0.2.1'};
+  for (const response of [
+    await fetch(url,{headers}),
+    await gateway.fetch(new Request(url,{headers}),env),
+    await gateway.fetch(new Request(url,{headers:{'CF-Connecting-IP':'192.0.2.2'}}),env)
+  ]) {
+    assert.equal(response.status,429);
+    assert.equal(response.headers.get('Retry-After'),'60');
+    assert.equal(response.headers.get('Cache-Control'),'no-store');
+  }
+  assert.equal(keys[0],keys[1]);
+  assert.notEqual(keys[0],keys[2]);
+  assert.match(keys[0],/^[0-9a-f]{64}$/);
+  env.EXHIBIT_RATE.limit=async()=>{throw new Error('unavailable');};
+  assert.equal((await fetch(url,{headers})).status,503);
+  assert.equal(db.mock.callCount(),0);
+});
 
 test('KV reads only the required chunks, including unaligned binary ranges', async t=>{
   const {env:{FILES},objects}=setup(t);
@@ -163,6 +281,7 @@ test('display serves bounded GET and HEAD ranges and no sensitive paths', async 
   const res=await fetch(url);
   const bytes=new Uint8Array(await res.arrayBuffer());
   assert.equal(res.status,200);
+  assert.equal(res.headers.get('cache-control'),'private, no-store');
   assert.match(res.headers.get('content-type'),/image\/svg/);
   assert.ok(bytes.length>300);
   assert.equal((await fetch(url,{method:'HEAD'})).body,null);

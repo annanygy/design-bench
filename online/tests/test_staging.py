@@ -23,6 +23,18 @@ class Staging(unittest.TestCase):
             with self.assertRaises(ValueError):
                 staging.configs(*args, 'b'*32, link_event=invalid)
         self.assertNotEqual(main['name'], gateway['name'])
+        self.assertEqual(main['vars']['DISPLAY_GATEWAY'], '1')
+        self.assertEqual([r['name'] for r in gateway['ratelimits']], ['EXHIBIT_RATE'])
+        self.assertEqual({r['name'] for r in main['ratelimits']},
+                         {'LOGIN_RATE','INVITE_RATE','BROWSE_RATE','VOTE_RATE',
+                          'VERIFIED_RATE','SESSION_RATE','EDIT_RATE'})
+        limits = main['ratelimits'] + gateway['ratelimits']
+        self.assertEqual(len({r['namespace_id'] for r in limits}),len(limits))
+        first, *assets = main['assets']['run_worker_first']
+        self.assertEqual(first,'/*')
+        self.assertIn('!/app.js',assets)
+        for pattern in assets:
+            self.assertRegex(pattern, r'^!/(admin/)?[a-z.-]+\.(js|css|svg)$')
         self.assertEqual(gateway['services'], [{'binding':'REVIEWS', 'service':main['name']}])
         self.assertEqual(gateway['vars'], {'DISPLAY_ORIGIN':main['vars']['DISPLAY_ORIGIN']})
         for config, origin in [(main,'VOTE_ORIGIN'), (gateway,'DISPLAY_ORIGIN')]:

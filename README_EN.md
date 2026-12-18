@@ -56,9 +56,9 @@ One submission in either mode unlocks its own results and export. The interface 
 
 ## Run the hosted service locally
 
-Use Node.js 22.19+ and Python 3.11+. In `online/`, run `npm ci --ignore-scripts`, `python3 -B prepare.py --demo --out local-packages` and `npm run dev`. Sign in to the [owner dashboard](http://127.0.0.1:8787/admin/) with the generated `private/online-owner.key` in the repository root. Create an event, upload and review at least two sample ZIPs, then open [voting](http://127.0.0.1:8787/). The dashboard supports deadlines, live ECharts statistics, manual anomaly review, closing, final disclosure and aggregate CSV or JSON exports.
+Use Node.js 22.19+ and Python 3.11+. In `online/`, run `npm ci --ignore-scripts`, `python3 -B prepare.py --demo --out local-packages` and `npm run dev`. Sign in to the [owner dashboard](http://127.0.0.1:8787/admin/) with the generated `private/online-owner.key` in the repository root. Create an event, upload and review at least two sample ZIPs, then open [voting](http://127.0.0.1:8787/). The dashboard supports deadlines, live ECharts statistics, manual anomaly review, pausing and resuming votes, closing, final disclosure and aggregate CSV or JSON exports.
 
-Wrangler runs Workers, D1 and private Workers KV locally. The hosted benchmark uses two separate `workers.dev` hosts on Workers Free. Production requires separate HTTPS voting and exhibit hosts, Turnstile, rate limits and fresh secrets. See the [operations guide](online/README.md) and [production template](online/wrangler.production.toml.example). GitHub Actions runs checks without deployment credentials.
+Wrangler runs Workers, D1 and private Workers KV locally. The hosted benchmark uses two separate `workers.dev` hosts on Workers Free. Production requires separate HTTPS voting and exhibit hosts, Turnstile, rate limits and fresh secrets. Owners can check estimated daily usage locally with `python3 -B online/quota.py --watch` after account setup. See the [operations guide](online/README.md) and [production template](online/wrangler.production.toml.example). GitHub Actions runs checks without deployment credentials.
 
 ## The local pilot
 

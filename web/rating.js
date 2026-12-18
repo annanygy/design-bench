@@ -37,12 +37,16 @@ export class Editor {
     this.vote=state.ratings[entry.id];
     this.draft=loadDraft(this.key,this.vote);
     this.open=state.phase==='open';
+    this.paused=state.phase==='paused';
     this.stored=true;
   }
   html() {
     const d=this.draft;
     const title=`<div class="grade-title"><h2>作品 ${this.entry.label}</h2>${iconButton('fold','close','收起评分')}</div>`;
     const label=this.vote ? '更新评分':'提交评分';
+    if(this.paused) return title+`<p>投票已暂停，仍可浏览作品。</p>
+      <p>${this.vote?'已提交　'+this.vote.score+' / 20':'本稿未提交评分'}</p>
+      <button class="button light" data-action="retry">刷新投票状态</button>`;
     if(!this.open) return title+`<p>本期已封票</p><p>${this.vote?'我的评分　'+this.vote.score+' / 20':'本稿未评分'}</p><a class="link" href="#ranking">查看评测榜 ${icon('arrow')}</a>`;
     return `${title}<div class="grade-line"><div><div class="saved" role="status"></div></div>
     <div><strong id="total"></strong> / 20</div></div>

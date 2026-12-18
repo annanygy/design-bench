@@ -1,12 +1,19 @@
 // D1 owns the cutoff clock. Check it in each write, not just when rendering the form.
 const NOW = "CAST(round((julianday('now') - 2440587.5) * 86400000) AS INTEGER)";
-const OPEN = `phase = 'open' AND (deadline IS NULL OR deadline > ${NOW})`;
-const PHASE = `SELECT CASE WHEN phase = 'open' AND deadline <= ${NOW}
-                      THEN 'closed' ELSE phase END AS phase FROM events WHERE id=?`;
+// Keep the stored phase open while paused so cutoff and exhibit access are unchanged.
+export const effectivePhase = `CASE WHEN phase='open' AND deadline<=${NOW} THEN 'closed'
+    WHEN phase='open' AND paused=1 THEN 'paused' ELSE phase END`;
+const OPEN = `(${effectivePhase})='open'`;
+const PHASE = `SELECT ${effectivePhase} AS phase FROM events WHERE id=?`;
 const THRESHOLD = 5;
 
 function fail(status, message) {
   throw Object.assign(new Error(message), {status});
+}
+
+export function requireOpen(phase) {
+  if (phase === 'paused') fail(409, '投票已暂停，本次未提交。请稍后刷新重试');
+  if (phase !== 'open') fail(409, '本轮已封票，无法修改评分');
 }
 
 function fields(value, names) {
@@ -70,7 +77,9 @@ function ballot(db, id, viewer, action, body, entries, pair) {
       WHERE event_id=? AND entries.id=? AND status='approved' AND ${OPEN}
       ON CONFLICT(event_id,viewer,entry_id) DO UPDATE SET
         mode=excluded.mode, score=excluded.score, parts=excluded.parts,
-        memo=excluded.memo, device=excluded.device, updated=excluded.updated`)
+        memo=excluded.memo, device=excluded.device, updated=excluded.updated
+      WHERE (mode,score,parts,memo,device) IS NOT
+            (excluded.mode,excluded.score,excluded.parts,excluded.memo,excluded.device)`)
       .bind(viewer, mode, score, parts && JSON.stringify(parts), memo, device, id, entry);
   }
   if (action !== 'quick') fail(400, '未知投票方式');
@@ -110,7 +119,7 @@ export async function voteState(db, event, viewer, action='state', body=null) {
   const {draftKey, pairs} = await deck(id, viewer, entries);
   // The roster cannot change after opening and every submission consumes exactly one pair.
   if (action !== 'state') {
-    if (phase !== 'open') fail(409, '本轮已封票，无法修改评分');
+    requireOpen(phase);
     const vote = ballot(db, id, viewer, action, body, entries, pairs[history.results.length]);
     const [,write,latest,ratings,matches] = await db.batch([
       db.prepare(`INSERT INTO voters(event_id,viewer) SELECT id,? FROM events
@@ -118,7 +127,17 @@ export async function voteState(db, event, viewer, action='state', body=null) {
       vote, ...queries
     ]);
     phase = latest.results[0]?.phase;
-    if (!write.meta.changes) fail(409, phase === 'open' ? '配对已更新，请刷新后继续' : '本轮已封票，无法修改评分');
+    if (!write.meta.changes) {
+      requireOpen(phase);
+      if (action==='quick') fail(409, '配对已更新，请刷新后继续');
+      // Only acknowledge an unchanged retry when this same batch confirms its contents.
+      const saved=ratings.results.find(r=>r.entry_id===body.id);
+      if (!saved || saved.mode!==body.mode || saved.score!==body.score ||
+          saved.parts!==(body.parts && JSON.stringify(body.parts)) ||
+          saved.memo!==body.memo || saved.device!==body.device) {
+        fail(409, '评分未保存，请刷新后重试');
+      }
+    }
     deep = ratings;
     history = matches;
   }
@@ -240,8 +259,9 @@ export async function anomalies(db, event) {
     if (fastQuick) reasons.push('10 秒内至少 5 组有效快评');
     if (fastDeep) reasons.push('20 秒内至少 5 份深评');
     if (uniform) reasons.push('至少 5 份深评全部同分');
-    return {id, reason:reasons.join('、') || '已人工排除', quickCount, deepCount, excluded:!!excluded};
-  });
+    return {id, reason:reasons.join('、') || '已人工排除', priority:reasons.length>=2,
+      quickCount, deepCount, excluded:!!excluded};
+  }).sort((a,b)=>a.excluded-b.excluded || b.priority-a.priority);
 }
 
 export async function moderate(db, event, id, excluded) {

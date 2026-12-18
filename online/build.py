@@ -29,6 +29,10 @@ def build_assets(output):
         if not path.is_file() or path.resolve()!=path:
             raise ValueError(f'Missing or linked asset: {name}. Run npm ci in online/ first.')
         (output/name).write_bytes(path.read_bytes())
+    # These also apply to directly served public JS, CSS and icons on the scoring host.
+    (output/'_headers').write_text(
+        "/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n"
+        "  X-Robots-Tag: noindex, nofollow\n  Cross-Origin-Resource-Policy: same-origin\n")
     (output/'kit.zip').write_bytes(build())
     print(f'Built {len(files)+1} assets without pilot or private files')
 
