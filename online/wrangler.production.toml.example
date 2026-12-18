@@ -1,0 +1,57 @@
+# Copy to wrangler.production.toml and configure both hosts, site key, D1, KV and rate namespaces.
+# Set OWNER_KEY_HASH, SIGNING_KEY, TURNSTILE_SECRET and INVITE_KEY_HASH as Worker secrets only.
+name = "design-bench"
+routes = [
+  { pattern = "vote.example.org", custom_domain = true },
+  { pattern = "exhibits.example.net", custom_domain = true }
+]
+main = "worker.js"
+compatibility_date = "2026-05-01"
+workers_dev = false
+preview_urls = false
+send_metrics = false
+
+[assets]
+directory = "./.assets"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "none"
+
+[vars]
+ACCESS_MODE = "invite"
+TURNSTILE_SITE_KEY = "REPLACE_WITH_PUBLIC_SITE_KEY"
+VOTE_ORIGIN = "https://vote.example.org"
+DISPLAY_ORIGIN = "https://exhibits.example.net"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "design-bench"
+database_id = "REPLACE_WITH_D1_UUID"
+migrations_dir = "./migrations"
+
+[[kv_namespaces]]
+binding = "FILES"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+[[ratelimits]]
+name = "LOGIN_RATE"
+namespace_id = "40101"
+simple = { limit = 6, period = 60 }
+
+[[ratelimits]]
+name = "VOTE_RATE"
+namespace_id = "40102"
+simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "BROWSE_RATE"
+namespace_id = "40103"
+simple = { limit = 180, period = 60 }
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[[ratelimits]]
+name = "INVITE_RATE"
+namespace_id = "40104"
+simple = { limit = 10, period = 60 }

@@ -1,0 +1,51 @@
+# Local-only defaults. Use the documented, separate configuration for custom domains.
+name = "design-bench-local"
+main = "worker.js"
+compatibility_date = "2026-05-01"
+workers_dev = false
+preview_urls = false
+send_metrics = false
+
+[assets]
+directory = "./.assets"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "none"
+
+[vars]
+ACCESS_MODE = "public"
+VOTE_ORIGIN = "http://127.0.0.1:8787"
+DISPLAY_ORIGIN = "http://localhost:8787"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "design-bench-local"
+database_id = "00000000-0000-0000-0000-000000000001"
+migrations_dir = "./migrations"
+
+[[kv_namespaces]]
+binding = "FILES"
+id = "00000000000000000000000000000002"
+
+[[ratelimits]]
+name = "LOGIN_RATE"
+namespace_id = "40101"
+simple = { limit = 6, period = 60 }
+
+[[ratelimits]]
+name = "VOTE_RATE"
+namespace_id = "40102"
+simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "BROWSE_RATE"
+namespace_id = "40103"
+simple = { limit = 180, period = 60 }
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[[ratelimits]]
+name = "INVITE_RATE"
+namespace_id = "40104"
+simple = { limit = 10, period = 60 }

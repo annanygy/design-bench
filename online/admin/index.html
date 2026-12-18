@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>评测管理 · DesignBench</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script src="/admin/echarts.min.js" defer></script>
+  <script src="/admin/admin.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="/mark.svg" alt="" width="32" height="29">DesignBench</div>
+    <span class="brand-label">评测管理</span>
+    <div id="session" hidden>
+      <span id="sync"></span>
+      <button id="refresh" type="button" class="quiet" aria-label="刷新数据" title="刷新数据">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/></svg>
+      </button>
+      <button id="logout" type="button" class="quiet">退出登录</button>
+    </div>
+  </header>
+  <p id="loading" class="center" role="status">正在载入管理后台…</p>
+  <noscript>请启用 JavaScript 再打开管理后台。</noscript>
+  <div id="failure" class="center" hidden>
+    <p role="alert"></p><button id="retry" type="button">重试</button>
+  </div>
+  <main id="auth" hidden>
+    <form id="login">
+      <h1>管理员登录</h1>
+      <label for="key">管理密钥</label>
+      <input id="key" type="password" required autocomplete="current-password" spellcheck="false">
+      <p role="alert"></p>
+      <button id="login-submit" class="primary">登录</button>
+    </form>
+  </main>
+  <main id="workspace" hidden>
+    <aside>
+      <button id="create" class="primary" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>创建活动
+      </button>
+      <h2>我的活动 <span id="event-count"></span></h2>
+      <nav id="events" aria-label="选择评测活动"></nav>
+      <label class="compact" for="event-switch">当前活动</label>
+      <select id="event-switch" class="compact" aria-label="切换活动"></select>
+    </aside>
+    <section id="content" aria-label="当前活动">
+      <div id="error" role="alert"></div>
+      <div id="blank" class="center"></div>
+      <div id="detail" hidden>
+        <div id="event-head"></div>
+        <nav id="panels" aria-label="活动管理">
+          <button data-tab="stats">实时统计</button>
+          <button data-tab="entries">作品审核 <span id="pending"></span></button>
+          <button data-tab="anomalies">异常复核 <span id="flagged"></span></button>
+        </nav>
+        <section id="stats" aria-label="实时统计" hidden>
+          <dl id="totals"></dl>
+          <div class="row">
+            <h2>作品表现</h2>
+            <div class="segmented" role="group" aria-label="统计口径">
+              <button type="button" data-metric="deep" aria-pressed="true">深评均分</button>
+              <button type="button" data-metric="quick" aria-pressed="false">快评偏好率</button>
+            </div>
+          </div>
+          <div id="chart" role="img" aria-label="各作品的得分对比，详细数据见下表" hidden></div>
+          <p id="chart-empty" class="empty"></p>
+          <div class="row">
+            <h2>汇总数据</h2>
+            <div class="actions">
+              <a id="export-csv" class="button" download>导出 CSV</a>
+              <a id="export-json" class="button" download>导出 JSON</a>
+            </div>
+          </div>
+          <div id="results"></div>
+          <p class="hint">快评平局各计半分，跳过不计。导出时会隐藏小样本成绩，揭晓前也会隐藏作品身份。</p>
+        </section>
+        <section id="entries" aria-label="作品审核" hidden></section>
+        <section id="anomalies" aria-label="异常复核" hidden></section>
+      </div>
+    </section>
+  </main>
+  <dialog id="modal" aria-labelledby="dialog-title"></dialog>
+  <div id="message" role="status"></div>
+</body>
+</html>

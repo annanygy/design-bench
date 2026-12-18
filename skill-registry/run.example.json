@@ -1,0 +1,14 @@
+{
+  "pair_id": "pair-001",
+  "repeat": 1,
+  "model": {"name": "", "version": ""},
+  "client": "",
+  "skill": null,
+  "budget": "",
+  "duration_minutes": 0,
+  "image_model": null,
+  "image_count": 0,
+  "prompts": [],
+  "asset_sources": [],
+  "deviations": ""
+}

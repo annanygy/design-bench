@@ -1,0 +1,220 @@
+/* Fit the live page to a viewport. Keep the ballot outside the artwork. */
+.studio {
+  height:100vh;height:100dvh;overflow:hidden;background:#eef1f6;display:flex;flex-direction:column;
+  --gutter:clamp(16px,2vw,36px);--gap:16px;--border:1px solid var(--line);
+}
+.studio-top,.strip,.tools,.tool-end,.canvas-head,.grade-title,.grade-line,.memo-top,.turn,.turn button,.ballot,.ballot div,.ballot button {
+  display:flex;align-items:center;flex-shrink:0;
+}
+.studio-top {gap:24px;background:white;padding:0 var(--gutter);height:66px;border-bottom:var(--border)}
+.studio-top .logo {font-size:21px}
+.studio-top .logo img {width:31px}
+.studio-top h1 {font-size:17px;border-left:var(--border);padding-left:24px;white-space:nowrap}
+.studio-top .exit {display:none}
+.studio-top .quiet,.studio-top .status {white-space:nowrap}
+.status {font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums;margin-left:-12px}
+.strip {
+  display:grid;grid-template-columns:repeat(var(--count,11),minmax(85px,120px));justify-content:safe center;
+  gap:12px;overflow-x:auto;background:white;border-bottom:var(--border);padding:13px var(--gutter);
+  scrollbar-width:thin;
+}
+.strip button {position:relative;isolation:isolate;border-radius:6px}
+.strip button img {width:100%;aspect-ratio:1.7;object-fit:cover;object-position:top;border-radius:inherit;outline:1px solid #0001;outline-offset:-1px}
+.strip button[aria-current=true] {outline:2px solid var(--blue);outline-offset:2px}
+.strip button:hover {box-shadow:0 0 0 2px #adbdf6}
+.strip b,.strip small {display:grid;place-items:center;position:absolute;bottom:4px;left:4px;min-width:19px;height:19px;font-size:12px;background:#0b1027c9;color:white;border-radius:4px}
+.strip button[aria-current=true] b {background:var(--blue)}
+.strip small {background:#117c5f;left:auto;right:4px;border-radius:50%}
+.bench,.canvases {display:flex;gap:var(--gap);min-height:0;min-width:0;flex:1}
+.bench {margin:var(--gap) var(--gutter)}
+.workspace,.canvas {display:flex;flex-direction:column;min-width:0;min-height:0;flex:1}
+.workspace:not(:has(.canvas-head)),.canvas,.grading {border:var(--border);border-radius:12px;background:white;overflow:hidden}
+.tools {gap:16px;justify-content:space-between;min-height:58px;padding:9px 14px}
+.tools b {font-size:15px;white-space:nowrap;margin-right:auto}
+.tools .segments {padding:3px}
+.tools .segments button {padding:6px 10px}
+.tool-end {gap:3px;margin-left:auto}
+.tool-end [data-action=dual] {display:flex;gap:6px;font-size:13px;align-items:center;height:34px;border-radius:7px;padding:0 9px}
+.tool-end [data-action=dual]:is(:hover,[aria-pressed=true]) {background:var(--soft);color:var(--blue)}
+.canvas {border:0;border-top:var(--border);border-radius:0}
+.dual .canvas {border:var(--border);border-radius:12px}
+.dual .tools {padding-top:0;padding-inline:0}
+.dual .tools .segments {background:#e0e5ef}
+.dual .tools .icon-btn:hover {background:#dbe1ee}
+.canvas-head {padding:6px 12px 6px 17px;min-height:46px;gap:6px;border-bottom:var(--border);font-size:14px}
+.canvas-head select {font-weight:650;height:32px;min-width:78px}
+.canvas-head .icon-btn {height:32px;width:32px}
+.canvas-head button[data-action=target] {font-size:13px;color:var(--blue);padding:5px 10px;border-radius:6px}
+.canvas-head button[data-action=target][aria-pressed=true] {background:var(--soft)}
+.conceal {display:none}
+.viewport,.long,.chapters {position:relative;min-height:0;flex:1;background:#e5e9ef}
+.viewport {overflow:hidden}
+.viewport iframe {position:absolute;left:50%;top:0;transform-origin:top center;border:none;background:white}
+.long-scroll,.chapters {overflow-y:auto;overscroll-behavior:contain}
+/* Match the original viewer's scale relative to the space inside each pane. */
+.long {display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;container-type:inline-size;background:#eef1f5}
+.long-body {
+  display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;
+  container-type:size;margin:clamp(5px,1.4cqw,14px);gap:clamp(6px,1.6cqw,18px);
+}
+.long-map,.long-scroll {position:relative;background:white;box-shadow:0 0 0 1px #142f501a,0 2px 5px #142f5010}
+.long-map {
+  flex:none;width:min(28cqw,calc(100cqh * var(--ratio,0)));overflow:hidden;
+  touch-action:none;user-select:none;cursor:pointer;
+}
+.long-map img,.long-paper img {width:100%;height:auto;pointer-events:none}
+.long-window {
+  position:absolute;inset:0 0 auto;cursor:grab;
+  box-shadow:inset 0 0 0 2px var(--blue),inset 0 0 0 3px #ffffffcf;
+}
+.long-map:active,.long-map:active .long-window {cursor:grabbing}
+.long-scroll {height:100%;width:min(1280px,100cqh);min-width:0;scrollbar-width:thin;overflow-anchor:none}
+.long.mobile .long-scroll {width:min(390px,36cqh)}
+.long-paper {display:block;width:100%;cursor:zoom-in}
+.long-scroll:focus-visible,.long-scroll:has(:focus-visible) {outline:2px solid var(--blue);outline-offset:2px}
+.long-info {
+  display:flex;justify-content:center;align-items:center;gap:18px;padding:5px 2px;
+  background:white;color:var(--muted);font-size:12px;border-top:var(--border);
+}
+.long-info>span:first-child {font-variant-numeric:tabular-nums;font-weight:600}
+@container(max-width:420px) {.long-info {gap:10px;font-size:11px}}
+@container(max-width:315px) {.long-info span span {display:none}}
+@container(max-width:225px) {.long-info>span:first-child {display:none}}
+.chapters {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:12px;padding:14px;align-content:start}
+.chapters.mobile {grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}
+.chapters button {background:white;border-radius:8px;overflow:hidden;align-self:start}
+.chapters img {width:100%}
+.chapters button:hover {color:var(--blue);box-shadow:0 0 0 2px var(--blue)}
+.chapters span {display:flex;align-items:center;justify-content:space-between;padding:9px 12px;font-size:13px}
+.grading {width:clamp(310px,24vw,374px);overflow-y:auto;padding:22px;flex:none;font-size:14px;overscroll-behavior:contain}
+.grade-title,.grade-line,.memo-top,.scale {justify-content:space-between}
+.grade-title h2 {font-size:20px}
+.grade-title .icon-btn,.turn,.shade {display:none}
+.grade-line {color:var(--muted);font-size:13px;margin:0 0 12px;min-height:42px}
+.grade-line strong {font-size:28px;color:var(--blue);letter-spacing:-.05em}
+.switch-grade button {flex:1;min-height:36px}
+#numbers {margin:19px 0 20px}
+#numbers p,.criterion {font-weight:550;font-size:14px;margin:10px auto 8px}
+.numbers {display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+#numbers p+.numbers {grid-template-columns:repeat(7,1fr);row-gap:8px}
+.numbers button {font-size:14px;height:36px;font-weight:500;border-radius:7px;border:1px solid #dce1eb;font-variant-numeric:tabular-nums}
+.numbers button:hover {border-color:#6f88ff}
+.numbers button[aria-pressed=true] {color:white;background:var(--blue);border-color:var(--blue)}
+.scale {display:flex;font-size:12px;margin-top:9px;color:var(--muted)}
+.memo-top {margin-bottom:8px}
+.memo-top label {font-size:14px;font-weight:550}
+.memo-top button {font-size:12px;color:var(--muted)}
+.memo-top button:hover {color:var(--blue)}
+#memo {border:1px solid #d5dbe6;padding:10px 11px;border-radius:8px;resize:vertical;min-height:65px;width:100%;display:block}
+.grade-bottom {margin-top:20px;text-align:center}
+.grade-bottom .button {width:100%;margin-bottom:10px}
+.quick .bench {margin-bottom:0}
+.ballot {justify-content:center;gap:clamp(24px,6vw,100px);background:white;border-top:var(--border);margin-top:16px;padding:20px var(--gutter) max(20px,env(safe-area-inset-bottom))}
+.ballot .button {min-width:clamp(130px,16vw,270px);font-size:16px;min-height:50px}
+.ballot div {gap:12px}
+.ballot div button {color:#484f62;gap:7px;font-size:14px;font-weight:500;padding:12px 16px;border-radius:9px}
+.ballot div button:hover {background:var(--soft);color:var(--blue)}
+.studio.expanded {--gutter:6px;--gap:6px}
+.studio.expanded :is(.studio-top,.strip,.grading,.turn,.ballot),.studio.dual:not(.drawer-in) .grading {display:none}
+.expanded .tools {min-height:44px;padding:3px 8px}
+.expanded .bench {margin-block:5px}
+.dual.deep:not(.expanded) .turn {display:flex}
+.turn {justify-content:space-between;padding:10px var(--gutter) max(10px,env(safe-area-inset-bottom));background:white;border-top:var(--border)}
+.turn button {padding:10px 5px;font-size:14px;gap:4px}
+.turn .button {padding-inline:30px;min-height:42px}
+.studio.drawer-in .grading {display:block;position:fixed;z-index:6;bottom:0;right:0;max-height:92dvh;width:min(100%,410px);border-radius:18px 18px 0 0;padding-bottom:max(16px,env(safe-area-inset-bottom));box-shadow:0 0 40px #11163430}
+.drawer-in .shade {display:block;background:#15192a70;position:fixed;inset:0;z-index:5;cursor:default}
+.drawer-in .grade-title .icon-btn {display:flex}
+@media(max-height:830px) {
+  .studio {--gap:10px}
+  .studio-top {height:56px}
+  .strip {padding-block:10px;grid-template-columns:repeat(var(--count,11),minmax(76px,105px))}
+  .grading {padding:15px 18px}
+  .grade-line {min-height:36px;margin-bottom:8px}
+  .grade-line strong {font-size:23px}
+  #numbers {margin:12px 0}
+  .criterion {margin:7px 0 4px;font-size:13px}
+  .numbers button {height:32px}
+  #memo {height:68px}
+  .grade-bottom {margin-top:12px}
+  .grade-bottom .button {min-height:42px;margin-bottom:6px}
+  .ballot {margin-top:10px;padding-block:14px}
+}
+@media(max-width:1150px) {
+  .studio {--gap:10px;--gutter:14px}
+  .tools {gap:10px;padding:8px 10px;min-height:52px}
+  .tools .segments button {padding-inline:8px}
+  .deep .tools .segments svg {display:none}
+  .grading {width:295px;padding:16px}
+  .strip {gap:10px}
+}
+@media(max-width:960px) {
+  .deep:not(.drawer-in) .grading {display:none}
+  .deep:not(.expanded) .turn {display:flex}
+  .deep .tools .segments svg {display:block}
+  .ballot {gap:20px}
+  .ballot div {gap:4px}
+  .ballot div button {padding-inline:10px}
+  .studio-top {gap:16px}
+  .studio-top h1 {padding-left:16px}
+  .status {margin-left:-6px}
+}
+@media(max-width:750px) {
+  .studio {--gap:8px;--gutter:8px}
+  .studio-top {height:52px;gap:14px;padding:0 14px}
+  .studio-top .logo {display:none}
+  .studio-top .exit {display:flex;align-items:center;min-width:26px;height:40px}
+  .studio-top h1 {border:0;padding-left:0;font-size:16px}
+  .studio-top .quiet {font-size:13px;gap:4px}
+  .status {font-size:12px}
+  .strip {grid-template-columns:repeat(var(--count,11),74px);gap:9px;padding-block:10px}
+  .strip b,.strip small {min-width:17px;height:17px;font-size:11px}
+  .tools .segments button span {display:none}
+  .tools .segments button {min-width:36px;min-height:34px}
+  .tools {gap:6px;padding:6px 8px}
+  .tools b {font-size:14px}
+  .tool-end {gap:0}
+  .tool-end .icon-btn,.tool-end [data-action=dual] {min-width:32px;width:32px;padding:0;justify-content:center}
+  .tool-end [data-action=dual] span {display:none}
+  .ballot {display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;padding:12px 12px max(8px,env(safe-area-inset-bottom));margin-top:9px}
+  .ballot div {grid-row:2;grid-column:1/-1;justify-content:space-around}
+  .ballot .button {min-width:0;min-height:44px;font-size:15px}
+  .ballot div button {padding:10px 6px}
+  .canvas-head {gap:2px;padding:5px 6px;min-height:38px;font-size:13px}
+  .canvas-head select {min-width:0}
+  .canvas-head .icon-btn {width:28px;height:30px}
+  .canvas-head button[data-action=target] {font-size:12px;padding:5px}
+  .chapters {padding:8px;gap:8px}
+  .chapters.mobile {grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr))}
+  .turn .button {padding-inline:24px}
+}
+@media(max-width:500px) {
+  .studio-top {gap:10px;padding:0 10px}
+  .studio-top .quiet svg {display:none}
+  .studio-top .status {margin-left:0}
+  .tools b {display:none}
+  .tools {justify-content:start;padding-inline:5px}
+  .dual .tools {min-height:40px}
+  .studio.drawer-in .grading {width:100%}
+  .grading .numbers button {height:38px}
+  #memo {font-size:16px}
+}
+@media(max-width:399px) {
+  .studio-top [href="#blind"] {display:none}
+}
+@media(max-width:370px) {
+  .studio-top {gap:7px;padding-inline:8px}
+  .tools .segments button {min-width:30px;padding:5px}
+  .tools {gap:4px}
+  .turn .button {padding-inline:16px}
+  .canvas-head {padding:4px}
+  .canvas-head button[data-action=target] {padding:4px 3px}
+  .ballot div button {font-size:13px;gap:4px}
+}
+@media(max-height:540px) and (orientation:landscape) {
+  .strip {display:none}
+  .studio-top {height:40px}
+  .ballot {display:flex;gap:6px;margin-top:5px;padding:6px}
+  .ballot .button {min-height:34px;padding:9px;font-size:14px}
+  .ballot div button {font-size:13px;padding:6px}
+}
