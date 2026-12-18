@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   source:
-    runs-on: ubuntu-latest
+    # Playwright 1.58 ships Chromium builds for Ubuntu 24.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -35,7 +36,7 @@ jobs:
         if: matrix.python == '3.14'
         run: python -B tools/release.py --out dist/ci
   workers:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
       run:
