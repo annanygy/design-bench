@@ -9,7 +9,9 @@
 | 用自己的 AI 试一试 | [下载复测工具包](https://designbench-beta.designbench-29960a.workers.dev/kit.zip) · [查看考题](challenges/headphones/brief.md) · [复制双组指令](runner/prompts/pair.md) |
 | 给作品投票 | [快速盲评](https://designbench-beta.designbench-29960a.workers.dev/#quick) · [深度盲评](https://designbench-beta.designbench-29960a.workers.dev/#deep) |
 
-第一期投票暂未开放，现在就能自己测试。开放后，点快速盲评即可二选一，点深度盲评可按 20 分制打分。无需注册或邀请码。两种模式独立，个人结果可分别导出。
+**第一期已开放投票，无需注册或邀请码。** 快速盲评每次比较两份作品，深度盲评可以逐份按 20 分制打分。任选一种即可参与，个人结果可分别导出。
+
+请按页面体验独立判断，揭晓前不要查找或分享作品来源。品牌、商品和交易均为虚构，试听仅演示网页交互。
 
 ## 用自己的模型复测
 

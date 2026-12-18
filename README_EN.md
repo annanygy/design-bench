@@ -9,7 +9,9 @@
 | Test my own AI | [Download the kit](https://designbench-beta.designbench-29960a.workers.dev/kit.zip) · [Read the brief](challenges/headphones/brief.md) · [Get both prompts](runner/prompts/pair.md) |
 | Vote on the designs | [Compare two designs](https://designbench-beta.designbench-29960a.workers.dev/#quick) · [Score a website](https://designbench-beta.designbench-29960a.workers.dev/#deep) |
 
-The kit is available now. Voting for round one has not opened yet. When it opens, you can pick a favorite or score a website out of 20 without an account or invitation code. Each mode has its own results and CSV export. The review interface is in Chinese.
+**Round one is open for voting. No account or invitation code is required.** Pick a favorite from a pair or score a website out of 20. Each mode has its own results and CSV export. The review interface is in Chinese.
+
+Judge each site on the experience. Please avoid looking up or sharing its origins before the reveal. The brand, product and checkout are fictional. Audio samples demonstrate page interactions.
 
 ## Run your own comparison
 
